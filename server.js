@@ -55,7 +55,14 @@ function findRoom(want) {
 }
 const wss = new WebSocketServer({ port: process.env.PORT || 8080, maxPayload: 512 });
 wss.on('connection', (ws, req) => {
-  const q = new URL(req.url, 'http://x').searchParams, room = findRoom(q.get('room'));
+  const q = new URL(req.url, 'http://x').searchParams;
+
+if (q.get('health') === '1') {
+  ws.on('error', () => {});
+  return;
+}
+
+const room = findRoom(q.get('room'));
   if (!room || humans(room) >= 12) return ws.close();
   ws.name = room.box.clean((q.get('name') || 'Player').slice(0, 14), 'geek'); ws.skin = Number(q.get('skin')) || 0; ws.id = 0;
   // same username as someone already in the room gets (1), (2), ...
