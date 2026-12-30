@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BANIA.IO</title>
+<meta name="claude:search" content="BANIA.IO is a territory-capture arena game with Albanian flag tiles and a double-headed eagle. Draw trails, claim land and cut off bot rivals. A dark .io game in the style of Paper.io.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;--bg:#0c0809;--panel:#1b1113;--red:#e41e20;--ink:#fff4ee;--mut:#b99c99;--gold:#f2b84b;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;touch-action:none;user-select:none}
+#c{position:fixed;inset:0;width:100%;height:100%}
+.scr{position:fixed;inset:0;display:none;overflow:auto;background:#0c0809e8;padding:calc(20px + env(safe-area-inset-top,0px)) 16px;touch-action:pan-y;z-index:3}.scr.on{display:flex}
+.box{margin:auto;width:min(440px,100%);display:grid;gap:12px;text-align:center}
+h1{font:900 clamp(46px,14vw,76px)/1 Impact,"Arial Narrow",sans-serif;margin:0;color:var(--red);text-shadow:0 5px 0 #000}h2{margin:0}
+button,input{font:inherit;color:var(--ink);border:1px solid #5a2a2e;background:var(--panel);border-radius:8px;padding:10px 14px}
+button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--gold)}
+.big{background:var(--red);border:0;border-bottom:5px solid #7d0c10;font-weight:900;font-size:24px;padding:14px}
+.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}.row>*{flex:1}
+.skin{flex:0 0 100px;padding:6px;font-size:12px}.skin.sel{border:2px solid var(--gold)}.skin canvas{width:56px;height:56px;display:block;margin:auto}
+.list{text-align:left;background:var(--panel);border-radius:8px;padding:10px 14px;line-height:1.8}
+#hud{display:none;position:fixed;inset:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);pointer-events:none;z-index:2;font-size:13px}
+#hud>*{position:absolute;background:#0c0809c4;border-radius:8px;padding:8px 10px}
+#me{left:8px;top:8px}#pct{font:900 30px Impact,sans-serif;color:var(--gold)}#lb{right:8px;top:8px;width:185px}#lb div{display:flex;justify-content:space-between;gap:6px}#lb .y{color:var(--gold);font-weight:700}
+#mini{left:8px;bottom:8px;width:130px;height:130px;padding:4px!important}#btns{right:8px;bottom:8px;display:flex;gap:6px;pointer-events:auto}
+#toast{left:50%;top:22%;transform:translateX(-50%);color:var(--gold);font-weight:800;white-space:nowrap;opacity:0;transition:opacity .3s}
+@media(max-width:600px){#lb{width:135px;font-size:11px}#mini{width:96px;height:96px}}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud"><div id="me"><b id="nm"></b><div id="pct"></div><span id="inf"></span></div><div id="lb"></div><canvas id="mini" width="110" height="110"></canvas><div id="btns"><button data-a="zo" aria-label="Zoom out">−</button><button data-a="zi" aria-label="Zoom in">+</button><button data-a="pause">Pause</button></div><div id="toast"></div></div>
+<div id="menu" class="scr on"><div class="box"><h1>BANIA.IO</h1><div>Claim the arena for your eagle 🇦🇱</div>
+<input id="name" maxlength="14" placeholder="Your username" aria-label="Username">
+<button class="big" data-a="play">PLAY VS BOTS</button><div class="row"><button data-a="pub">Public server</button><button data-a="priv">Create private</button></div><div class="row"><input id="code" maxlength="4" size="6" placeholder="Room code" aria-label="Room code"><button data-a="join">Join private</button></div><div id="wallet"></div><div id="skins" class="row"></div>
+<div class="row"><button data-a="stats">Statistics</button><button data-a="set">Settings</button></div>
+<small>Steer with your mouse, WASD or arrows, or drag on touch. Leave your land, loop back, and don’t let anyone touch your trail.</small></div></div>
+<div id="panel" class="scr"><div class="box" id="pbox"></div></div>
+<script>
+/* CHANGE THIS to your server address */
+const SERVER='wss://YOUR-SERVER.onrender.com';
+const $=s=>document.querySelector(s),N=110,S=24,W=N*S,rnd=(a,b)=>a+Math.random()*(b-a),TAU=Math.PI*2;
+/* name, land, eagle, trim, coin price */
+const SKINS=[['Kuq e Zi','#e41e20','#0a0a0a','#ffffff',0],['Skënderbeu','#b3141b','#f2b84b','#f2b84b',60],['Natën','#241214','#e41e20','#ff5a5f',120],['Gjak','#790b16','#050505','#ff9b9e',200],['Dielli','#ff4a1c','#140300','#ffe08a',300],['Bora','#c8102e','#fff4ee','#bfefff',450],['Mbreti','#5c0b2e','#f2b84b','#ffdf70',700],['Legjenda','#080808','#f2b84b','#e41e20',1000]];
+const BOTS=[['Shqipja','#a30f15','#000','#ff8c00',0],['Dragua','#6d0a12','#000','#b56bff',0],['ZanaMalit','#ff3b3f','#200','#59e3a7',1],['Gjergji','#8f1218','#f2b84b','#4aa8ff',2],['Teuta','#c4343a','#000','#ff6ec7',1],['BesaKS','#4a0d10','#e41e20','#c6ff4a',3],['Tirona07','#d9480f','#000','#00e5ff',3],['Vlonjati','#9b0f3a','#000','#ffd0d0',2],['Korçari','#721c1c','#fff4ee','#9aa7ff',0],['Malësori','#e8262c','#4a0000','#7a7a7a',1],['Iliri','#331014','#f2b84b','#2ee6c9',2]];
+/* style: trip length, hunting radius. 0 aggressive 1 defensive 2 strategic 3 balanced */
+const STYLE=[[13,14],[6,6],[20,7],[11,10]];
+const ACH=[['First blood','Eliminate a rival','kills',1],['Hunter','25 eliminations','kills',25],['Landowner','Reach 10% territory','best',10],['Sovereign','Reach 30% territory','best',30],['Builder','Capture 10,000 tiles','total',10000],['Veteran','Play 20 matches','games',20]];
+const DEF={name:'',skin:0,own:[0],coins:0,xp:0,games:0,kills:0,total:0,best:0,time:0,ach:[],music:1,sfx:1,low:0};
+let D=structuredClone(DEF);try{Object.assign(D,JSON.parse(localStorage.bania||'{}'))}catch{}
+const save=()=>{try{localStorage.bania=JSON.stringify(D)}catch{}};
+
+/* original double-headed eagle: right half, mirrored */
+const HALF=[[0,-18],[4,-26],[6,-36],[12,-42],[20,-40],[30,-34],[21,-33],[27,-28],[18,-30],[12,-33],[11,-24],[9,-14],[18,-22],[27,-31],[46,-36],[39,-24],[48,-22],[37,-13],[46,-8],[34,-3],[41,4],[27,5],[31,13],[18,11],[10,10],[11,19],[21,26],[14,27],[17,37],[8,33],[9,45],[0,36]];
+function eagle(g,x,y,s,col){g.save();g.translate(x,y);g.scale(s/96,s/96);g.fillStyle=col;g.beginPath();HALF.forEach(p=>g.lineTo(p[0],p[1]));[...HALF].reverse().forEach(p=>g.lineTo(-p[0],p[1]));g.fill();g.restore()}
+function tile(land,ink,size=S*3){const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d');g.fillStyle=land;g.fillRect(0,0,size,size);eagle(g,size/2,size/2,size*.82,ink);g.strokeStyle='#0003';g.strokeRect(0,0,size,size);return c}
+
+const cv=$('#c'),x=cv.getContext('2d'),mini=$('#mini').getContext('2d');
+const G=new Uint8Array(N*N),T=new Uint8Array(N*N),Q=new Int32Array(N*N),seen=new Uint8Array(N*N),flash=new Float64Array(N*N);
+let P=[],state='menu',cam={x:W/2,y:W/2},zoom=1,now=0,parts=[],kills=0,peak=0,gain=0,hudT=0,keys={},drag=null;
+const neutral=tile('#181012','#261a1c');let pats;
+
+/* audio */
+let AC,beat=0,mouse=null,Z=1;
+function tone(f,d,type='square',v=.05,slide=1,at=0){if(!AC)return;const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime+at;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*slide,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+d)}
+const fx={click:()=>[[520,.07]],move:()=>[[110,.04,'sine',.025]],cap:()=>[[330,.15],[440,.15,'square',.05,1,.08],[660,.3,'square',.05,1,.16]],kill:()=>[[300,.25,'sawtooth',.09,.3]],over:()=>[[392,.3,'triangle',.12],[311,.3,'triangle',.12,1,.25],[196,.8,'triangle',.12,.8,.5]]};
+const play=n=>D.sfx&&fx[n]().forEach(a=>tone(...a));
+function audio(){try{if(!AC){AC=new AudioContext();setInterval(()=>{if(!D.music||document.hidden)return;const s=[220,233,277,294,330,349,415,440],m=[0,2,3,4,3,2,1,0,4,5,4,3,2,3,1,0];tone(s[m[beat%16]],.22,'triangle',.035);if(beat%4==0)tone(beat%16<8?110:147,.5,'sine',.07);if(beat%2)tone(70,.08,'sine',.08,.5);beat++},260)}AC.resume()}catch{}}
+
+/* world */
+const idx=(a,b)=>b*N+a;
+function spawn(p){let cx,cy;for(let k=0;k<150;k++){cx=8+Math.random()*(N-16)|0;cy=8+Math.random()*(N-16)|0;let ok=P.every(o=>!o.alive||Math.hypot(o.x/S-cx,o.y/S-cy)>18);for(let b=-4;ok&&b<=4;b++)for(let a=-4;a<=4;a++)if(G[idx(cx+a,cy+b)]){ok=false;break}if(ok)break}
+for(let b=-3;b<=3;b++)for(let a=-3;a<=3;a++){T[idx(cx+a,cy+b)]=0;G[idx(cx+a,cy+b)]=p.id}
+Object.assign(p,{x:(cx+.5)*S,y:(cy+.5)*S,cx,cy,a:rnd(0,TAU),alive:true,trail:[],path:[],way:[],think:0});p.want=p.a;recount()}
+function recount(){P.forEach(p=>p.n=0);for(const v of G)if(v)P[v-1].n++}
+const pc=p=>p.n/(N*N)*100;
+const ranked=()=>[...P].sort((a,b)=>b.n-a.n);
+function toast(t){const e=$('#toast');e.textContent=t;e.style.opacity=1;clearTimeout(e.t);e.t=setTimeout(()=>e.style.opacity=0,1800)}
+function burst(px,py,col,n){if(D.low)return;for(let i=0;i<n;i++)parts.push({x:px,y:py,vx:rnd(-150,150),vy:rnd(-150,150),l:rnd(.5,1.1),s:rnd(10,24),c:col})}
+function die(p,by){if(!p.alive)return;const me=P[0],rank=ranked().indexOf(p)+1,final=pc(p);p.alive=false;p.back=now+3;
+ for(let i=0;i<N*N;i++){if(G[i]==p.id)G[i]=0;if(T[i]==p.id)T[i]=0}p.trail=[];burst(p.x,p.y,p.skin[2],24);recount();
+ if(by&&by!=p){by.k++;if(by==me){kills++;play('kill');toast('You eliminated '+p.name)}else if(p!=me&&Math.hypot(p.x-me.x,p.y-me.y)<500)toast(by.name+' took out '+p.name)}
+ if(p==me)over(final,rank,by)}
+function capture(p){const id=p.id;for(const i of p.trail){G[i]=id;T[i]=0}p.trail=[];seen.fill(0);let h=0,t=0;
+ const add=i=>{if(!seen[i]&&G[i]!=id){seen[i]=1;Q[t++]=i}};
+ for(let k=0;k<N;k++){add(k);add(idx(k,N-1));add(idx(0,k));add(idx(N-1,k))}
+ while(h<t){const i=Q[h++],a=i%N;if(a)add(i-1);if(a<N-1)add(i+1);if(i>=N)add(i-N);if(i<N*N-N)add(i+N)}
+ const before=p.n;for(let i=0;i<N*N;i++)if(!seen[i]){if(G[i]!=id)flash[i]=now+Math.hypot(i%N*S-p.x,(i/N|0)*S-p.y)/1400;G[i]=id}
+ recount();const got=p.n-before;
+ if(p==P[0]){gain+=got;D.xp+=got;D.total+=got;play('cap');burst(p.x,p.y,'#0a0a0a',Math.min(40,8+got/8));toast('+'+got+' tiles')}
+ P.forEach(o=>{if(o.alive&&!o.n)die(o,p)})}
+function enter(p,a,b){const i=idx(a,b);p.cx=a;p.cy=b;const t=T[i];
+ if(t){if(t!=p.id)die(P[t-1],p);else if(p.trail.indexOf(i)<p.trail.length-4)return die(p,p)}
+ if(!p.alive)return;if(G[i]==p.id){if(p.trail.length)capture(p)}else if(T[i]!=p.id){T[i]=p.id;p.trail.push(i)}}
+
+/* bot brain */
+function home(p){let best=1e9,r=[p.x,p.y];for(let i=0;i<N*N;i++)if(G[i]==p.id){const a=(i%N+.5)*S,b=((i/N|0)+.5)*S,d=(a-p.x)**2+(b-p.y)**2;if(d<best){best=d;r=[a,b]}}return r}
+const clamp=v=>Math.max(S*2,Math.min(W-S*2,v));
+function think(p){const[len,hunt]=STYLE[p.style],skill=.6+p.level*.2;p.think=now+rnd(.1,.4)/skill;
+ const threat=p.trail.length&&P.some(o=>o!=p&&o.alive&&p.trail.some((i,k)=>k%3==0&&Math.hypot(o.x-(i%N+.5)*S,o.y-(i/N|0)*S)<S*(3+p.level)));
+ if(threat||p.trail.length>len*(p.style==2?5:4)){p.way=[home(p)]}
+ else{let prey,best=hunt*S*skill;for(const o of P)if(o!=p&&o.alive)for(const i of o.trail){const a=(i%N+.5)*S,b=((i/N|0)+.5)*S,d=Math.hypot(a-p.x,b-p.y);if(d<best){best=d;prey=[a,b]}}
+  if(prey&&Math.random()<(p.style==1?.5:.9))p.way=[prey,home(p)];
+  else if(!p.way.length){if(p.trail.length)p.way=[home(p)];else{let dir=rnd(0,TAU);if(p.style==0&&P[0].alive&&Math.random()<.4)dir=Math.atan2(P[0].y-p.y,P[0].x-p.x);const L=len*S*rnd(.7,1.3),w=L*rnd(.5,1)*(Math.random()<.5?1:-1),ax=clamp(p.x+Math.cos(dir)*L),ay=clamp(p.y+Math.sin(dir)*L);p.way=[[ax,ay],[clamp(ax-Math.sin(dir)*w),clamp(ay+Math.cos(dir)*w)],home(p)]}}}}
+function steer(p){let w=p.way[0];if(w&&Math.hypot(w[0]-p.x,w[1]-p.y)<S*.8){p.way.shift();w=p.way[0];if(!w&&p.trail.length){p.way=[home(p)];w=p.way[0]}}
+ if(!w)return;let a=Math.atan2(w[1]-p.y,w[0]-p.x);
+ const bad=d=>{for(let r=1;r<3.5;r+=.6){const u=p.x+Math.cos(d)*S*r,v=p.y+Math.sin(d)*S*r;if(u<0||v<0||u>=W||v>=W)return true;const i=idx(u/S|0,v/S|0);if(T[i]==p.id&&p.trail.indexOf(i)<p.trail.length-4)return true}};
+ for(const o of[0,.8,-.8,1.6,-1.6,2.4,-2.4])if(!bad(a+o)){a+=o;break}p.want=a}
+
+function input(){const me=P[0];
+ let kx=(keys.d||keys.arrowright|0)-(keys.a||keys.arrowleft|0),ky=(keys.s||keys.arrowdown|0)-(keys.w||keys.arrowup|0);if(kx||ky){me.want=Math.atan2(ky,kx);mouse=null}else if(mouse){const a=mouse[0]-innerWidth/2-(me.x-cam.x)*Z,b=mouse[1]-innerHeight/2-(me.y-cam.y)*Z;if(a*a+b*b>100)me.want=Math.atan2(b,a)}
+}
+function update(dt){const me=P[0];
+ input();
+ for(const p of P){if(state!='play')return;if(!p.alive){if(p!=me&&now>p.back)spawn(p);continue}
+  if(p!=me){if(now>p.think)think(p);steer(p)}
+  const df=Math.atan2(Math.sin(p.want-p.a),Math.cos(p.want-p.a));p.a+=Math.max(-10*dt,Math.min(10*dt,df));
+  const v=S*(p==me?7:6+p.level*.3)*dt;p.x=Math.max(2,Math.min(W-2,p.x+Math.cos(p.a)*v));p.y=Math.max(2,Math.min(W-2,p.y+Math.sin(p.a)*v));
+  const a=p.x/S|0,b=p.y/S|0;if(a!=p.cx||b!=p.cy){if(a!=p.cx&&b!=p.cy)enter(p,a,p.cy);if(p.alive)enter(p,a,b)}
+  if(p.alive){if(!p.trail.length)p.path=[];p.path.push([p.x,p.y])}}
+ for(const p of P)for(const o of P)if(p.id<o.id&&p.alive&&o.alive&&Math.hypot(p.x-o.x,p.y-o.y)<S*.8){const u=p.trail.length,w=o.trail.length;if(u&&(!w||u>=w))die(p,o);else if(w)die(o,p)}
+ if(state!='play')return;peak=Math.max(peak,pc(me));D.best=Math.max(D.best,peak);
+ if((now*4|0)!=hudT){hudT=now*4|0;if(me.trail.length&&hudT%2)play('move');hud()}}
+
+function hud(){const me=P[0],r=ranked(),k=r.indexOf(me)+1;r.filter(p=>p!=me&&!p.human).forEach((p,i)=>p.name=i<1?'Kevion':p.base);$('#nm').textContent=me.name;$('#pct').textContent=pc(me).toFixed(2)+'%';$('#inf').textContent=`Rank ${k} of ${P.length}, ${kills} eliminations`+(ws&&code!='public'?`, code ${code}`:'');
+ $('#lb').replaceChildren(...r.slice(0,10).map((p,i)=>{const d=document.createElement('div');if(p==me)d.className='y';const a=document.createElement('span'),b=document.createElement('span');a.textContent=`${i+1}. ${p.name}`;a.style.borderLeft='4px solid '+p.skin[2];a.style.paddingLeft='4px';b.textContent=pc(p).toFixed(1)+'%';d.append(a,b);return d}));
+ for(const[n,,key,v]of ACH)if(D[key]+(key=='kills'?kills:0)>=v&&!D.ach.includes(n)){D.ach.push(n);toast('Achievement: '+n)}
+ mini.fillStyle='#181012';mini.fillRect(0,0,N,N);for(let i=0;i<N*N;i++)if(G[i]||T[i]){mini.fillStyle=G[i]?P[G[i]-1].skin[0]:P[T[i]-1].skin[2];mini.fillRect(i%N,i/N|0,1,1)}
+ for(const p of P)if(p.alive){mini.fillStyle=p.skin[2];const s=p==me?5:3;mini.fillRect(p.x/S-s/2,p.y/S-s/2,s,s)}}
+
+function draw(dt){const w=innerWidth,h=innerHeight,dpr=D.low?1:Math.min(devicePixelRatio,1.5);if(cv.width!=(w*dpr|0)||cv.height!=(h*dpr|0)){cv.width=w*dpr;cv.height=h*dpr}
+ const me=P[0];if(me&&me.alive){const f=1-Math.exp(-12*dt);cam.x+=(me.x-cam.x)*f;cam.y+=(me.y-cam.y)*f}
+ const z=Z=zoom*Math.max(.7,Math.min(1.3,Math.min(w,h)/650));
+ x.setTransform(dpr,0,0,dpr,0,0);x.fillStyle='#070405';x.fillRect(0,0,w,h);x.translate(w/2,h/2);x.scale(z,z);x.translate(-cam.x,-cam.y);
+ const a0=Math.max(0,(cam.x-w/2/z)/S|0),a1=Math.min(N-1,(cam.x+w/2/z)/S|0),b0=Math.max(0,(cam.y-h/2/z)/S|0),b1=Math.min(N-1,(cam.y+h/2/z)/S|0);
+ x.fillStyle=pats[0];x.fillRect(0,0,W,W);x.strokeStyle='#e41e20';x.lineWidth=6;x.strokeRect(0,0,W,W);
+ const R=P.map(()=>[new Path2D,new Path2D]),line=(e,a,b,c,d)=>{e.moveTo(a,b);e.lineTo(c,d)};
+ for(let b=b0;b<=b1;b++)for(let a=a0;a<=a1;a++){const i=idx(a,b),o=G[i];if(!o)continue;const[fill,e]=R[o-1],u=a*S,v=b*S;fill.rect(u,v,S+.5,S+.5);if(G[i-N]!=o)line(e,u,v,u+S,v);if(G[i+N]!=o)line(e,u,v+S,u+S,v+S);if(!a||G[i-1]!=o)line(e,u,v,u,v+S);if(a==N-1||G[i+1]!=o)line(e,u+S,v,u+S,v+S)}
+ x.lineCap=x.lineJoin='round';P.forEach((p,k)=>{x.fillStyle=pats[p.id];x.fill(R[k][0]);x.strokeStyle=p.skin[2];x.lineWidth=3;x.stroke(R[k][1])});
+ for(let b=b0;b<=b1;b++)for(let a=a0;a<=a1;a++){const i=idx(a,b),f=now-flash[i];if(flash[i]&&f>0&&f<.5){x.fillStyle=`rgba(255,90,80,${1-f*2})`;x.fillRect(a*S,b*S,S,S)}}
+ for(const p of P)if(p.alive&&p.trail.length){x.beginPath();for(const q of p.path)x.lineTo(q[0],q[1]);x.strokeStyle=p.skin[2];x.lineWidth=18;x.stroke();x.strokeStyle=p.skin[0];x.lineWidth=12;x.stroke();x.setLineDash([2,16]);x.strokeStyle='#000';x.lineWidth=7;x.stroke();x.setLineDash([])}
+ x.textAlign='center';x.font='bold 13px system-ui';
+ for(const p of P)if(p.alive){x.fillStyle='#0006';x.beginPath();x.arc(p.x,p.y+4,15,0,TAU);x.fill();x.fillStyle=p.skin[0];x.strokeStyle=p.skin[2];x.lineWidth=4;x.beginPath();x.arc(p.x,p.y,15,0,TAU);x.fill();x.stroke();eagle(x,p.x,p.y,28,p.skin[1]);x.fillStyle='#fff';x.fillText(p.name,p.x,p.y-23)}
+ parts=parts.filter(q=>(q.l-=dt)>0);for(const q of parts){q.x+=q.vx*dt;q.y+=q.vy*dt;x.globalAlpha=Math.min(1,q.l);eagle(x,q.x,q.y,q.s,q.c)}x.globalAlpha=1}
+
+/* screens */
+function show(id){document.querySelectorAll('.scr').forEach(e=>e.classList.toggle('on',e.id==id));$('#hud').style.display=state=='menu'?'none':'block'}
+function panel(html){$('#pbox').innerHTML=html;show('panel')}
+function menu(){leave();state='menu';$('#name').value=D.name;$('#wallet').textContent=`Level ${1+Math.sqrt(D.xp/500)|0}, ${D.xp} XP, ${D.coins} coins`;
+ $('#skins').replaceChildren(...SKINS.map((s,i)=>{const b=document.createElement('button');b.className='skin'+(D.skin==i?' sel':'');b.dataset.a='skin';b.dataset.i=i;b.append(tile(s[1],s[2],56),s[0],document.createElement('br'),D.own.includes(i)?(D.skin==i?'Selected':'Owned'):s[4]+' coins');return b}));show('menu')}
+function start(){D.name=$('#name').value.trim()||'Player';save();G.fill(0);T.fill(0);flash.fill(0);parts=[];kills=peak=gain=0;now=0;keys={};sent=0;
+ const s=SKINS[D.skin];P=[{name:D.name,skin:s.slice(1,4),style:3,level:2}];BOTS.forEach(b=>P.push({name:b[0],base:b[0],skin:b.slice(1,4),style:b[4],level:1+P.length%3}));
+ P.forEach((p,i)=>Object.assign(p,{id:i+1,k:0,n:0,alive:false}));pats=[x.createPattern(neutral,'repeat'),...P.map(p=>x.createPattern(tile(p.skin[0],p.skin[1]),'repeat'))];
+ P.forEach(spawn);cam={x:P[0].x,y:P[0].y};state='play';show('');hud()}
+function over(final,rank,by){state='over';play('over');const coins=Math.floor(peak*5)+kills*10;D.coins+=coins;D.games++;D.kills+=kills;D.time=Math.max(D.time,now|0);save();
+ panel(`<h2>Eliminated</h2><div id="why"></div><div class="list">Final territory: <b>${final.toFixed(2)}%</b><br>Peak territory: ${peak.toFixed(2)}%<br>Eliminations: ${kills}<br>Final position: ${rank} of ${P.length}<br>Survived: ${now/60|0}m ${now%60|0}s<br>Tiles captured: ${gain}<br>Earned: ${gain} XP, ${coins} coins</div><button class="big" data-a="play">PLAY AGAIN</button><button data-a="menu">MAIN MENU</button>`);
+ $('#why').textContent=by==P[0]?'You crossed your own trail.':by?by.name+' cut you off.':''}
+function settings(){panel(`<h2>Settings</h2><button data-a="music">Music: ${D.music?'on':'off'}</button><button data-a="sfx">Sound effects: ${D.sfx?'on':'off'}</button><button data-a="low">Low graphics: ${D.low?'on':'off'}</button><button data-a="ask">Reset progress</button><button data-a="menu">Back</button>`)}
+/* online */
+let ws=null,my=0,code='',room='',sent=0;
+function leave(){if(ws){const w=ws;ws=null;w.close()}}
+function connect(to){leave();D.name=$('#name').value.trim()||D.name||'Player';save();room=to;P=[];state='menu';
+ panel('<h2>Connecting…</h2><div id="why">A free server can take a minute to wake up.</div><button data-a="menu">Cancel</button>');
+ const w=ws=new WebSocket(SERVER+'/?'+new URLSearchParams({room:to,name:D.name,skin:D.skin}));
+ w.onmessage=e=>{if(ws==w)receive(JSON.parse(e.data))};
+ w.onclose=()=>{if(ws!=w)return;ws=null;state='menu';panel('<h2>Disconnected</h2><div>The server is unreachable, full, or that room code doesn’t exist.</div><button data-a="menu">Main menu</button>')}}
+function receive(m){if(m.dead){const by=m.by;leave();kills=P[0].k;over(m.pct,m.rank,null);$('#why').textContent=by?by+' cut you off.':'';$('#pbox .big').dataset.a='again';return}
+ if(m.my){my=m.my;code=m.code;if(code!='public')room=code}
+ const map=v=>v==my?1:v==1?my:v,first=!P.length;
+ if(first){P=m.p.map((_,i)=>({id:i+1,path:[],trail:[],skin:[]}));pats=[x.createPattern(neutral,'repeat')];G.fill(0);flash.fill(0);parts=[];now=kills=peak=gain=0;keys={}}
+ if(m.g){const b=atob(m.g);for(let i=0;i<N*N;i++){const v=b.charCodeAt(i);G[i]=v&&map(v)}}
+ T.fill(0);P.forEach((p,i)=>{const[name,skin,px,py,a,alive,n,k,trail,human]=m.p[map(i+1)-1];
+  if(p.skin.join()!=skin.join())pats[p.id]=x.createPattern(tile(skin[0],skin[1]),'repeat');
+  if(!p.name||p.human||human)p.name=name;
+  if(first||!p.alive||Math.hypot(px-p.x,py-p.y)>S*4){p.x=px;p.y=py;p.a=a;if(first&&!i)p.want=a}
+  if(!first&&!i&&n>p.n){gain+=n-p.n;D.xp+=n-p.n;D.total+=n-p.n}
+  Object.assign(p,{base:name,skin,tx:px,ty:py,alive:!!alive,n,k,trail,human});if(i)p.a=a;for(const c of trail)T[c]=p.id});
+ if(first){cam={x:P[0].x,y:P[0].y};state='play';show('');hud()}}
+function net(dt){const me=P[0],f=1-Math.exp(-14*dt);input();
+ for(const p of P){p.x+=(p.tx-p.x)*f;p.y+=(p.ty-p.y)*f;p.path=p.trail.map(c=>[(c%N+.5)*S,((c/N|0)+.5)*S]);p.path.push([p.x,p.y])}
+ if(now-sent>.05&&ws.readyState==1){sent=now;ws.send(String(me.want))}
+ kills=me.k;peak=Math.max(peak,pc(me));D.best=Math.max(D.best,peak);if((now*4|0)!=hudT){hudT=now*4|0;hud()}}
+
+const A={pub:()=>connect('public'),priv:()=>connect('new'),join:()=>{const c=$('#code').value.trim().toUpperCase();if(c)connect(c)},again:()=>connect(room),play:()=>{leave();start()},menu,set:settings,
+ stats:()=>panel(`<h2>Statistics</h2><div class="list">Matches: ${D.games}<br>Tiles captured: ${D.total}<br>Eliminations: ${D.kills}<br>Highest territory: ${D.best.toFixed(2)}%<br>Longest survival: ${D.time}s</div><h2>Achievements</h2><div class="list">${ACH.map(a=>`${D.ach.includes(a[0])?'🏆':'🔒'} <b>${a[0]}</b>: ${a[1]}`).join('<br>')}</div><button data-a="menu">Back</button>`),
+ skin:e=>{const i=+e.dataset.i;if(!D.own.includes(i)){if(D.coins<SKINS[i][4]){e.lastChild.textContent='Need '+(SKINS[i][4]-D.coins)+' more';return}D.coins-=SKINS[i][4];D.own.push(i)}D.skin=i;D.name=$('#name').value;save();menu()},
+ music:()=>{D.music^=1;save();settings()},sfx:()=>{D.sfx^=1;save();settings()},low:()=>{D.low^=1;save();settings()},
+ ask:()=>panel('<h2>Reset all progress?</h2><div>Coins, skins, statistics and achievements will be erased.</div><button class="big" data-a="reset">Reset progress</button><button data-a="set">Keep progress</button>'),
+ reset:()=>{D=structuredClone(DEF);save();menu()},
+ pause:()=>{if(state!='play')return;state='pause';keys={};panel('<h2>Paused</h2><button class="big" data-a="resume">Resume</button><button data-a="quit">Leave match</button>')},
+ resume:()=>{state='play';show('')},
+ quit:()=>{D.coins+=Math.floor(peak*5)+kills*10;D.games++;D.kills+=kills;D.time=Math.max(D.time,now|0);save();menu()},
+ zi:()=>zoom=Math.min(1.6,zoom*1.2),zo:()=>zoom=Math.max(.5,zoom/1.2)};
+addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){audio();play('click');b.blur();A[b.dataset.a](b)}});
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k=='escape'||(k=='p'&&state!='menu'&&e.target.tagName!='INPUT'))state=='pause'?A.resume():A.pause();if(state=='play'){keys[k]=1;if(k.startsWith('arrow'))e.preventDefault()}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+addEventListener('blur',()=>{keys={};A.pause()});
+addEventListener('wheel',e=>{if(state=='play')e.deltaY<0?A.zi():A.zo()});
+cv.addEventListener('pointerdown',e=>{if(e.pointerType!='mouse')drag=[e.clientX,e.clientY]});
+addEventListener('pointermove',e=>{if(e.pointerType=='mouse'){mouse=[e.clientX,e.clientY];return}if(!drag||state!='play')return;const a=e.clientX-drag[0],b=e.clientY-drag[1],d=Math.hypot(a,b);if(d>12){P[0].want=Math.atan2(b,a);if(d>50)drag=[e.clientX-a/d*50,e.clientY-b/d*50]}});
+addEventListener('pointerup',()=>drag=null);addEventListener('pointercancel',()=>drag=null);
+let last=0;pats=[x.createPattern(neutral,'repeat')];
+requestAnimationFrame(function loop(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;if(ws){if(state!='menu'&&P.length){now+=dt;net(dt)}}else if(state=='play'){now+=dt;update(dt)}draw(state=='pause'?0:dt);requestAnimationFrame(loop)});
+menu();
+</script></body></html>
